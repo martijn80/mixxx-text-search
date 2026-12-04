@@ -1,0 +1,34 @@
+#!/bin/sh
+# Starts the Mixxx 2.5.6 build with the S2 MK1 search mode ("zoekmodus").
+#
+# It runs side by side with a normally installed Mixxx and uses its own
+# settings folder ~/.mixxx-zoekmodus. On the first start that folder is filled
+# with a copy of ~/.mixxx (settings, library database, mappings), so the
+# regular Mixxx installation and its data are never modified.
+# The analysis cache (waveforms) is not copied but shared through a link.
+set -eu
+
+PREFIX=/opt/mixxx-zoekmodus
+SRC="$HOME/.mixxx"
+DST="$HOME/.mixxx-zoekmodus"
+
+if [ ! -d "$DST" ]; then
+    mkdir -p "$DST"
+    if [ -d "$SRC" ]; then
+        for entry in "$SRC"/* "$SRC"/.[!.]*; do
+            [ -e "$entry" ] || continue
+            case "$(basename "$entry")" in
+            analysis) ln -s "$entry" "$DST/analysis" ;;
+            *.log | *.log.*) ;;
+            *) cp -a "$entry" "$DST/" ;;
+            esac
+        done
+    fi
+fi
+
+# Always install the current version of the search mode mapping as a user
+# mapping. Other mappings in this folder are left alone.
+mkdir -p "$DST/controllers"
+cp -f "$PREFIX/share/mixxx-zoekmodus/mapping/"* "$DST/controllers/"
+
+exec "$PREFIX/bin/mixxx" --settings-path "$DST/" "$@"

@@ -5,6 +5,7 @@
 #include <QCompleter>
 #include <QFont>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
 #include <QShortcut>
 #include <QSizePolicy>
@@ -88,6 +89,7 @@ WSearchLineEdit::WSearchLineEdit(QWidget* pParent, UserSettingsPointer pConfig)
           m_pConfig(pConfig),
           m_completer(make_parented<QCompleter>(this)),
           m_clearButton(make_parented<QToolButton>(this)),
+          m_pPreviewLabel(nullptr),
           m_queryEmitted(false) {
     qRegisterMetaType<FocusWidget>("FocusWidget");
     setAcceptDrops(false);
@@ -99,7 +101,8 @@ WSearchLineEdit::WSearchLineEdit(QWidget* pParent, UserSettingsPointer pConfig)
     setSizeAdjustPolicy(QComboBox::SizeAdjustPolicy::AdjustToMinimumContentsLengthWithIcon);
 
     //: Shown in the library search bar when it is empty.
-    lineEdit()->setPlaceholderText(tr("Search..."));
+    m_placeholderText = tr("Search...");
+    lineEdit()->setPlaceholderText(m_placeholderText);
 
     m_completer->setModel(model());
     m_completer->setCompletionMode(QCompleter::CompletionMode::InlineCompletion);
@@ -148,6 +151,25 @@ WSearchLineEdit::WSearchLineEdit(QWidget* pParent, UserSettingsPointer pConfig)
             QOverload<int>::of(&QComboBox::currentIndexChanged),
             this,
             &WSearchLineEdit::slotIndexChanged);
+
+    // Preview of the character a controller is about to enter, see
+    // slotSetPreviewCharacter(). Owned by the line edit so it is drawn on top
+    // of the text area and moves with it.
+    m_pPreviewLabel = new QLabel(lineEdit());
+    m_pPreviewLabel->setObjectName(QStringLiteral("SearchPreviewCharacter"));
+    m_pPreviewLabel->setAlignment(Qt::AlignCenter);
+    m_pPreviewLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+    // Fixed high-contrast colors so the preview is legible in every skin.
+    m_pPreviewLabel->setStyleSheet(QStringLiteral(
+            "QLabel#SearchPreviewCharacter {"
+            "background-color: #ff8c00; color: #000000;"
+            "border: 1px solid #ffffff; border-radius: 2px;"
+            "font-weight: bold; padding: 0px 3px; }"));
+    m_pPreviewLabel->hide();
+    connect(lineEdit(),
+            &QLineEdit::textChanged,
+            this,
+            [this](const QString&) { updatePreviewLabel(); });
 
     loadQueriesFromConfig();
 
@@ -296,6 +318,7 @@ void WSearchLineEdit::resizeEvent(QResizeEvent* e) {
         // after skin change/reload.
         refreshState();
     }
+    updatePreviewLabel();
     int top = rect().top() + kBorderWidth;
     if (layoutDirection() == Qt::LeftToRight) {
         m_clearButton->move(rect().right() -
@@ -498,6 +521,7 @@ void WSearchLineEdit::slotDisableSearch() {
     setTextBlockSignals(kDisabledText);
     setEnabled(false);
     updateClearAndDropdownButton(QString());
+    updatePreviewLabel();
 }
 
 void WSearchLineEdit::enableSearch(const QString& text) {
@@ -509,6 +533,7 @@ void WSearchLineEdit::enableSearch(const QString& text) {
     // Set enabled BEFORE updating the edit box!
     setEnabled(true);
     updateEditBox(text);
+    updatePreviewLabel();
 }
 
 void WSearchLineEdit::slotRestoreSearch(const QString& text) {
@@ -814,6 +839,106 @@ void WSearchLineEdit::slotSetFont(const QFont& font) {
     // Decreasing the font doesn't trigger a resizeEvent,
     // so we immediately refresh the controls manually.
     updateClearAndDropdownButton(getSearchText());
+    updatePreviewLabel();
+}
+
+void WSearchLineEdit::setTextAndSearchNow(const QString& text) {
+    // Not a history entry (yet), detach from the selected history item so
+    // the combobox doesn't restore it.
+    if (currentIndex() != -1 && currentText() != text) {
+        setCurrentIndex(-1);
+    }
+    // Emits currentTextChanged -> slotTextChanged(), which updates the
+    // clear button, (re)starts the save timer and the debouncing timer.
+    lineEdit()->setText(text);
+    lineEdit()->end(false);
+    // A controller enters one confirmed character at a time, so there is no
+    // reason to wait for the debouncing timeout: filter immediately.
+    slotTriggerSearch();
+}
+
+void WSearchLineEdit::slotAppendCharacter(QChar character) {
+    if (!isEnabled() || character.isNull() || !character.isPrint()) {
+        return;
+    }
+    // Use the full line edit text, not a pending inline completion prefix.
+    QString text = lineEdit()->text();
+    if (hasSelectedText()) {
+        // Drop an (unaccepted) inline completion suggestion.
+        text = getSearchText();
+    }
+    text.append(character);
+    setTextAndSearchNow(text);
+}
+
+void WSearchLineEdit::slotRemoveLastCharacter() {
+    if (!isEnabled()) {
+        return;
+    }
+    QString text = lineEdit()->text();
+    if (hasSelectedText()) {
+        text = getSearchText();
+    }
+    if (text.isEmpty()) {
+        return;
+    }
+    text.chop(1);
+    setTextAndSearchNow(text);
+}
+
+void WSearchLineEdit::slotSetPreviewCharacter(QChar character) {
+    if (character == m_previewCharacter) {
+        return;
+    }
+    m_previewCharacter = character;
+    updatePreviewLabel();
+}
+
+void WSearchLineEdit::updatePreviewLabel() {
+    if (!m_pPreviewLabel) {
+        return;
+    }
+    if (m_previewCharacter.isNull() || !isEnabled()) {
+        m_pPreviewLabel->hide();
+        lineEdit()->setPlaceholderText(m_placeholderText);
+        return;
+    }
+    // The preview takes the place of the placeholder text.
+    lineEdit()->setPlaceholderText(QString());
+    // Make a space visible.
+    const QString labelText = m_previewCharacter == QChar(' ')
+            ? QStringLiteral("\u2423")
+            : QString(m_previewCharacter);
+    QFont labelFont = lineEdit()->font();
+    labelFont.setBold(true);
+    m_pPreviewLabel->setFont(labelFont);
+    m_pPreviewLabel->setText(labelText);
+
+    QLineEdit* pLineEdit = lineEdit();
+    const int labelHeight = std::max(pLineEdit->height() - 2, 1);
+    const int labelWidth = std::max(
+            QFontMetrics(labelFont).horizontalAdvance(labelText) + 8,
+            labelHeight);
+    // Place the preview right behind the text, i.e. where the next character
+    // will appear (clamped to the visible area for long search texts).
+    int x;
+    if (pLineEdit->text().isEmpty()) {
+        x = pLineEdit->contentsRect().left() + pLineEdit->textMargins().left() + 2;
+    } else {
+        const QFontMetrics fm(pLineEdit->font());
+        const int textEnd = pLineEdit->contentsRect().left() +
+                pLineEdit->textMargins().left() + 2 +
+                fm.horizontalAdvance(pLineEdit->text());
+        x = textEnd + 2;
+    }
+    const int maxX = pLineEdit->width() - labelWidth - 1;
+    x = std::max(0, std::min(x, maxX));
+    m_pPreviewLabel->setGeometry(x,
+            (pLineEdit->height() - labelHeight) / 2,
+            labelWidth,
+            labelHeight);
+    m_pPreviewLabel->show();
+    m_pPreviewLabel->raise();
 }
 
 bool WSearchLineEdit::hasSelectedText() const {
