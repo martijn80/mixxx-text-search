@@ -211,6 +211,11 @@ class LibraryControl : public QObject {
     std::unique_ptr<ControlPushButton> m_pClearSearch;
     std::unique_ptr<ControlPushButton> m_pDeleteSearchQuery;
 
+    // Controls to enter search text from a controller
+    std::unique_ptr<ControlObject> m_pSearchCharPreview;
+    std::unique_ptr<ControlObject> m_pSearchAppendChar;
+    std::unique_ptr<ControlPushButton> m_pSearchDeleteChar;
+
     // Font sizes
     std::unique_ptr<ControlPushButton> m_pFontSizeIncrement;
     std::unique_ptr<ControlPushButton> m_pFontSizeDecrement;

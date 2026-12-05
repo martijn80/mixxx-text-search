@@ -25,6 +25,24 @@ namespace {
 const QString kAppGroup = QStringLiteral("[App]");
 } // namespace
 
+namespace {
+
+/// Converts a control value holding a Unicode code point to a printable
+/// QChar. Returns a null QChar for 0 and for invalid/non-printable values.
+QChar codePointToChar(double value) {
+    const int codePoint = static_cast<int>(value);
+    if (codePoint < 0x20 || codePoint > 0xFFFF) {
+        return QChar();
+    }
+    const QChar character(codePoint);
+    if (!character.isPrint() || character.isSurrogate()) {
+        return QChar();
+    }
+    return character;
+}
+
+} // namespace
+
 LoadToGroupController::LoadToGroupController(LibraryControl* pParent, const QString& group)
         : QObject(pParent),
           m_group(group) {
@@ -482,6 +500,53 @@ LibraryControl::LibraryControl(Library* pLibrary)
                 }
             });
 
+    // Controls to enter search text with a controller, e.g. by selecting
+    // characters with an encoder. They act directly on the search box text,
+    // independent of keyboard focus, so no key events are synthesized and
+    // input can never end up in another widget or application window.
+    // Values are Unicode code points (e.g. 65 for 'A', 32 for space).
+    //
+    // [Library],search_char_preview: read/write. Shows the character as an
+    // unconfirmed preview behind the search text. 0 hides the preview.
+    m_pSearchCharPreview = std::make_unique<ControlObject>(
+            ConfigKey("[Library]", "search_char_preview"));
+    connect(m_pSearchCharPreview.get(),
+            &ControlObject::valueChanged,
+            this,
+            [this](double value) {
+                if (!m_pSearchbox) {
+                    return;
+                }
+                m_pSearchbox->slotSetPreviewCharacter(codePointToChar(value));
+            });
+    // [Library],search_append_char: write-only trigger. Appends the character
+    // and searches immediately. The value is never stored, so setting the same
+    // value again appends the character again.
+    m_pSearchAppendChar = std::make_unique<ControlObject>(
+            ConfigKey("[Library]", "search_append_char"));
+    m_pSearchAppendChar->connectValueChangeRequest(this,
+            [this](double value) {
+                if (!m_pSearchbox) {
+                    return;
+                }
+                const QChar character = codePointToChar(value);
+                if (!character.isNull()) {
+                    m_pSearchbox->slotAppendCharacter(character);
+                }
+            });
+    // [Library],search_delete_char: trigger. Removes the last character of the
+    // search text and searches immediately.
+    m_pSearchDeleteChar = std::make_unique<ControlPushButton>(
+            ConfigKey("[Library]", "search_delete_char"));
+    m_pSearchDeleteChar->setButtonMode(ControlPushButton::TRIGGER);
+    m_pSearchDeleteChar->connectValueChangeRequest(this,
+            [this](double value) {
+                if (!m_pSearchbox || value <= 0) {
+                    return;
+                }
+                m_pSearchbox->slotRemoveLastCharacter();
+            });
+
     // Show the track context menu for selected tracks, or hide it
     // if it is the current active window
     // The control is updated in slotUpdateTrackMenuControl with the actual state
@@ -649,6 +714,9 @@ void LibraryControl::bindSearchboxWidget(WSearchLineEdit* pSearchbox) {
             &WSearchLineEdit::destroyed,
             this,
             &LibraryControl::searchboxWidgetDeleted);
+    // Restore a pending controller preview, e.g. after a skin reload.
+    m_pSearchbox->slotSetPreviewCharacter(
+            codePointToChar(m_pSearchCharPreview->get()));
 }
 
 void LibraryControl::libraryWidgetDeleted() {

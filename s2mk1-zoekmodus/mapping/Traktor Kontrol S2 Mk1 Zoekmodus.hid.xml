@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<MixxxControllerPreset mixxxVersion="2.5.6" schemaVersion="1">
+    <info>
+        <name>Native Instruments Traktor Kontrol S2 Mk1 (zoekmodus)</name>
+        <author>leifhelm; search mode added for martijn80/mixxx-text-search</author>
+        <description>Stock Mixxx 2.5.6 S2 MK1 mapping plus a search mode: Shift + BROWSE press toggles it, BROWSE turn chooses A-Z/0-9/space, BROWSE press appends, BROWSE long press deletes. Requires the Mixxx build from branch s2mk1-text-search-2.5.</description>
+        <manual>native_instruments_traktor_kontrol_s2_mk1</manual>
+        <devices>
+            <!-- Both product IDs are seen for the S2 MK1. The stock mapping
+                 only lists 0x1101; some units report 0x1100. -->
+            <product protocol="hid" vendor_id="0x17cc" product_id="0x1100"/>
+            <product protocol="hid" vendor_id="0x17cc" product_id="0x1101"/>
+        </devices>
+    </info>
+    <controller>
+        <scriptfiles>
+            <file functionprefix="" filename="common-hid-packet-parser.js"/>
+            <file functionprefix="TraktorS2MK1" filename="Traktor-Kontrol-S2-MK1-zoekmodus.js"/>
+        </scriptfiles>
+    </controller>
+</MixxxControllerPreset>

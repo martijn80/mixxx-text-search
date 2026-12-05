@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mixxx (zoekmodus S2 MK1)
+GenericName=DJ software met zoeken via de Traktor S2 MK1
+Comment=Mixxx 2.5.6 met tekstinvoer via de BROWSE-knop; gebruikt ~/.mixxx-zoekmodus
+Exec=/opt/mixxx-zoekmodus/bin/mixxx-zoekmodus
+Icon=/opt/mixxx-zoekmodus/share/icons/hicolor/scalable/apps/mixxx.svg
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=dj;mixxx;traktor;zoeken;
+StartupWMClass=mixxx

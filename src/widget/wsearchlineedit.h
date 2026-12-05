@@ -9,6 +9,7 @@
 #include "widget/wbasewidget.h"
 
 class QDomNode;
+class QLabel;
 class SkinContext;
 class QCompleter;
 class QEvent;
@@ -69,6 +70,16 @@ class WSearchLineEdit : public QComboBox, public WBaseWidget {
     void slotMoveSelectedHistory(int steps);
     void slotDeleteCurrentItem();
 
+    /// Controller text input (S2 MK1 search mode). These operate directly on
+    /// the search text and work regardless of keyboard/window focus.
+    /// Appends `character` to the search text and searches immediately.
+    void slotAppendCharacter(QChar character);
+    /// Removes the last character of the search text and searches immediately.
+    void slotRemoveLastCharacter();
+    /// Shows `character` as an unconfirmed preview behind the search text
+    /// without changing the search. A null QChar hides the preview.
+    void slotSetPreviewCharacter(QChar character);
+
   private slots:
     void slotTextChanged(const QString& text);
     void slotIndexChanged(int index);
@@ -87,6 +98,8 @@ class WSearchLineEdit : public QComboBox, public WBaseWidget {
     static bool s_historyShortcutsEnabled;
 
     void refreshState();
+    void updatePreviewLabel();
+    void setTextAndSearchNow(const QString& text);
 
     void enableSearch(const QString& text);
     void updateEditBox(const QString& text);
@@ -113,6 +126,9 @@ class WSearchLineEdit : public QComboBox, public WBaseWidget {
 
     parented_ptr<QCompleter> m_completer;
     parented_ptr<QToolButton> const m_clearButton;
+    QLabel* m_pPreviewLabel;
+    QChar m_previewCharacter;
+    QString m_placeholderText;
 
     QTimer m_debouncingTimer;
     QTimer m_saveTimer;
